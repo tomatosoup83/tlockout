@@ -39,6 +39,10 @@ public final class SoundService {
             Key.key("minecraft", "entity.warden.death"), 0.8f, 1.0f, null, 0L);
     private static final Cue DEFAULT_GAME_FINISH_SPECTATOR = new Cue(
             Key.key("minecraft", "ui.toast.challenge_complete"), 0.9f, 1.0f, null, 0L);
+    private static final Cue DEFAULT_WHEEL_TICK = new Cue(
+            Key.key("minecraft", "block.note_block.hat"), 0.8f, 1.0f, null, 0L);
+    private static final Cue DEFAULT_WHEEL_LAND = new Cue(
+            Key.key("minecraft", "entity.player.levelup"), 0.9f, 1.2f, null, 0L);
 
     private final TLockout plugin;
     private boolean enabled = true;
@@ -50,6 +54,8 @@ public final class SoundService {
     private Cue gameWin = DEFAULT_GAME_WIN;
     private Cue gameLose = DEFAULT_GAME_LOSE;
     private Cue gameFinishSpectator = DEFAULT_GAME_FINISH_SPECTATOR;
+    private Cue wheelTick = DEFAULT_WHEEL_TICK;
+    private Cue wheelLand = DEFAULT_WHEEL_LAND;
 
     public SoundService(TLockout plugin, ConfigurationSection section) {
         this.plugin = plugin;
@@ -67,6 +73,8 @@ public final class SoundService {
             gameWin = DEFAULT_GAME_WIN;
             gameLose = DEFAULT_GAME_LOSE;
             gameFinishSpectator = DEFAULT_GAME_FINISH_SPECTATOR;
+            wheelTick = DEFAULT_WHEEL_TICK;
+            wheelLand = DEFAULT_WHEEL_LAND;
             return;
         }
         enabled = section.getBoolean("enabled", true);
@@ -79,6 +87,8 @@ public final class SoundService {
         gameLose = parseCue(section.getConfigurationSection("game-lose"), DEFAULT_GAME_LOSE, "game-lose");
         gameFinishSpectator = parseCue(section.getConfigurationSection("game-finish-spectator"),
                 DEFAULT_GAME_FINISH_SPECTATOR, "game-finish-spectator");
+        wheelTick = parseCue(section.getConfigurationSection("wheel-tick"), DEFAULT_WHEEL_TICK, "wheel-tick");
+        wheelLand = parseCue(section.getConfigurationSection("wheel-land"), DEFAULT_WHEEL_LAND, "wheel-land");
     }
 
     public boolean enabled() {
@@ -106,6 +116,27 @@ public final class SoundService {
         Sound sound = Sound.sound(countdownTick.soundKey(), Sound.Source.MASTER, countdownTick.volume(), pitch);
         for (Player player : Bukkit.getOnlinePlayers()) {
             player.playSound(sound, Sound.Emitter.self());
+        }
+    }
+
+    /** Plays a single roulette tick to the rolling player, gently rising in pitch over the spin. */
+    public void playWheelTick(Player roller, float progress) {
+        if (!enabled || roller == null || !roller.isOnline() || wheelTick == null || !wheelTick.playable()) {
+            return;
+        }
+        float clampedProgress = Math.max(0f, Math.min(1f, progress));
+        float pitch = clamp(wheelTick.pitch() * 0.85f + clampedProgress * 0.6f, 0.5f, 2.0f);
+        roller.playSound(Sound.sound(wheelTick.soundKey(), Sound.Source.MASTER, wheelTick.volume(), pitch),
+                Sound.Emitter.self());
+    }
+
+    /** Plays the Event Wheel reveal chime to everyone online. */
+    public void playWheelLand() {
+        if (!enabled) {
+            return;
+        }
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            play(player, wheelLand);
         }
     }
 

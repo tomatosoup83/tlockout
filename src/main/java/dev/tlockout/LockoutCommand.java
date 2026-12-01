@@ -1,5 +1,8 @@
 package dev.tlockout;
 
+import dev.tlockout.event.EventBalanceCalculator;
+import dev.tlockout.event.GoalEvent;
+import dev.tlockout.event.GoalEventService;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -18,8 +21,9 @@ import org.bukkit.entity.Player;
 public final class LockoutCommand implements CommandExecutor, TabCompleter {
 
     private static final List<String> SUBCOMMANDS = List.of(
-            "start", "stop", "reroll", "mode", "goalstowin", "forcewin", "board", "compass", "status",
-            "join", "leave", "team", "track", "autoreset", "keepinventory", "reload");
+            "start", "stop", "reroll", "mode", "goalstowin", "forcewin", "wheel", "event", "events",
+            "board", "compass", "status", "join", "leave", "team", "track",
+            "autoreset", "keepinventory", "reload");
 
     private final TLockout plugin;
 
@@ -48,6 +52,9 @@ public final class LockoutCommand implements CommandExecutor, TabCompleter {
             case "mode" -> mode(sender, label, args);
             case "goalstowin" -> goalsToWin(sender, label, args);
             case "forcewin" -> forceWin(sender, label, args);
+            case "wheel" -> wheel(sender, label, args);
+            case "event" -> eventDecision(sender, label, args);
+            case "events" -> events(sender, label, args);
             case "board" -> board(sender);
             case "compass" -> compass(sender);
             case "status" -> status(sender);
@@ -758,6 +765,114 @@ public final class LockoutCommand implements CommandExecutor, TabCompleter {
                 + (next ? "<green>ON</green>" : "<red>OFF</red>") + ".</gray>"));
     }
 
+    private void eventDecision(CommandSender sender, String label, String[] args) {
+        if (!(sender instanceof Player player)) {
+            sender.sendMessage(plugin.msg("<red>Only players can accept or decline challenges."));
+            return;
+        }
+        if (!player.hasPermission("tlockout.play")) {
+            deny(sender);
+            return;
+        }
+        if (args.length < 2) {
+            player.sendMessage(plugin.msg("<gray>Usage: <white>/" + label + " event <accept|decline></white>"));
+            return;
+        }
+        switch (args[1].toLowerCase(Locale.ROOT)) {
+            case "accept" -> plugin.goalEvents().challenges().accept(player);
+            case "decline" -> plugin.goalEvents().challenges().decline(player);
+            default -> player.sendMessage(plugin.msg("<gray>Usage: <white>/" + label
+                    + " event <accept|decline></white>"));
+        }
+    }
+
+    private void events(CommandSender sender, String label, String[] args) {
+        if (args.length >= 2 && (args[1].equalsIgnoreCase("accept") || args[1].equalsIgnoreCase("decline"))) {
+            eventDecision(sender, label, args);
+            return;
+        }
+        if (!sender.hasPermission("tlockout.admin")) {
+            deny(sender);
+            return;
+        }
+        GoalEventService service = plugin.goalEvents();
+        if (args.length < 2) {
+            EventBalanceCalculator calc = service.calculator();
+            int basePct = (int) Math.round(calc.baseChance() * 100.0);
+            int stepPct = (int) Math.round(calc.gapStep() * 100.0);
+            int maxPct = (int) Math.round(calc.maxChance() * 100.0);
+            sender.sendMessage(plugin.msg("<gray>Goal completion events are currently "
+                    + (service.enabled() ? "<green>ON</green>" : "<red>OFF</red>")
+                    + " <dark_gray>(base " + basePct + "%, +" + stepPct + "%/pt beyond 1, max " + maxPct
+                    + "%)</dark_gray>. Use <white>/" + label + " events <on|off|toggle></white>."));
+            return;
+        }
+        boolean next;
+        switch (args[1].toLowerCase(Locale.ROOT)) {
+            case "on", "true", "enable" -> next = true;
+            case "off", "false", "disable" -> next = false;
+            case "toggle" -> next = !service.enabled();
+            default -> {
+                sender.sendMessage(plugin.msg("<gray>Usage: <white>/" + label
+                        + " events [on|off|toggle]</white>"));
+                return;
+            }
+        }
+        service.setEnabled(next);
+        sender.sendMessage(plugin.msg("<gray>Goal completion events are now "
+                + (next ? "<green>ON</green>" : "<red>OFF</red>") + ".</gray>"));
+    }
+
+    private void wheel(CommandSender sender, String label, String[] args) {
+        if (!sender.hasPermission("tlockout.admin")) {
+            deny(sender);
+            return;
+        }
+        GoalEventService service = plugin.goalEvents();
+        Player target;
+        GoalEvent forcedEvent = null;
+
+        if (args.length == 1) {
+            if (!(sender instanceof Player self)) {
+                sender.sendMessage(plugin.msg("<gray>Usage: <white>/" + label
+                        + " wheel <player> [event]</white>"));
+                return;
+            }
+            target = self;
+        } else if (args.length == 2) {
+            Player byName = Bukkit.getPlayerExact(args[1]);
+            if (byName != null) {
+                target = byName;
+            } else if (sender instanceof Player self && service.registry().byId(args[1]) != null) {
+                target = self;
+                forcedEvent = service.registry().byId(args[1]);
+            } else {
+                sender.sendMessage(plugin.msg("<red><white>" + args[1]
+                        + "</white> is not online. Usage: <white>/" + label
+                        + " wheel [player] [event]</white>"));
+                return;
+            }
+        } else {
+            target = Bukkit.getPlayerExact(args[1]);
+            if (target == null) {
+                sender.sendMessage(plugin.msg("<red><white>" + args[1] + "</white> is not online."));
+                return;
+            }
+            forcedEvent = service.registry().byId(args[2]);
+            if (forcedEvent == null) {
+                sender.sendMessage(plugin.msg("<red>Unknown event <white>" + args[2]
+                        + "</white>. Available: <white>" + String.join(", ", service.registry().ids())
+                        + "</white>"));
+                return;
+            }
+        }
+
+        String error = service.forceWheel(target, forcedEvent, sender.getName());
+        if (error != null) {
+            sender.sendMessage(plugin.msg("<red>" + error));
+        }
+    }
+
     private void reload(CommandSender sender) {
         if (!sender.hasPermission("tlockout.admin")) {
             deny(sender);
@@ -801,6 +916,12 @@ public final class LockoutCommand implements CommandExecutor, TabCompleter {
                 .append(Component.text(" - set goals needed to win (admin)", NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("  /" + label + " forcewin <team|player>", NamedTextColor.WHITE)
                 .append(Component.text(" - force end the round and award the win (admin)", NamedTextColor.GRAY)));
+        sender.sendMessage(Component.text("  /" + label + " wheel [player] [event]", NamedTextColor.WHITE)
+                .append(Component.text(" - force-spin the Event Wheel for a player (admin)", NamedTextColor.GRAY)));
+        sender.sendMessage(Component.text("  /" + label + " event <accept|decline>", NamedTextColor.WHITE)
+                .append(Component.text(" - respond to an opt-in event challenge", NamedTextColor.GRAY)));
+        sender.sendMessage(Component.text("  /" + label + " events [on|off|toggle]", NamedTextColor.WHITE)
+                .append(Component.text(" - toggle goal-completion events (admin)", NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("  /" + label + " team list", NamedTextColor.WHITE)
                 .append(Component.text(" - show team rosters", NamedTextColor.GRAY)));
         sender.sendMessage(Component.text("  /" + label + " start [seed] [--allow-empty]", NamedTextColor.WHITE)
@@ -869,8 +990,18 @@ public final class LockoutCommand implements CommandExecutor, TabCompleter {
             if (sub.equals("team")) {
                 return filter(List.of("list", "auto", "set"), args[1]);
             }
-            if (sub.equals("autoreset") || sub.equals("keepinventory")) {
+            if (sub.equals("autoreset") || sub.equals("keepinventory") || sub.equals("events")) {
                 return filter(List.of("on", "off", "toggle"), args[1]);
+            }
+            if (sub.equals("event")) {
+                return filter(List.of("accept", "decline"), args[1]);
+            }
+            if (sub.equals("wheel")) {
+                List<String> names = new ArrayList<>();
+                for (Player player : Bukkit.getOnlinePlayers()) {
+                    names.add(player.getName());
+                }
+                return filter(names, args[1]);
             }
             if (sub.equals("track")) {
                 List<String> options = new ArrayList<>();
@@ -880,6 +1011,9 @@ public final class LockoutCommand implements CommandExecutor, TabCompleter {
                 }
                 return filter(options, args[1]);
             }
+        }
+        if (sub.equals("wheel") && args.length == 3) {
+            return filter(plugin.goalEvents().registry().ids(), args[2]);
         }
         if (sub.equals("team") && args.length >= 3 && args[1].equalsIgnoreCase("set")) {
             if (args.length == 3) {

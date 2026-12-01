@@ -1,5 +1,6 @@
 package dev.tlockout;
 
+import dev.tlockout.event.GoalEventService;
 import dev.tlockout.goal.WorldFeasibilityScanner;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
@@ -23,9 +24,11 @@ public final class TLockout extends JavaPlugin {
     private HudService hud;
     private PlayerResetService playerReset;
     private KeepInventoryService keepInventory;
+    private MatchQoLService matchQoL;
     private WorldFeasibilityScanner worldScanner;
     private SoundService sounds;
     private FireworkService fireworks;
+    private GoalEventService goalEvents;
     private CountdownService countdown;
     private int teamsWinTarget = 13;
     private int ffaWinTarget = 5;
@@ -86,13 +89,16 @@ public final class TLockout extends JavaPlugin {
         hud = new HudService(this);
         playerReset = new PlayerResetService(this, loadAutoReset());
         keepInventory = new KeepInventoryService(this, loadKeepInventory());
+        matchQoL = new MatchQoLService(this, loadOnePlayerSleep(), loadUnlockAllRecipes());
         worldScanner = new WorldFeasibilityScanner(getLogger(), loadWorldScanEnabled(), loadWorldScanRadius());
         sounds = new SoundService(this, getConfig().getConfigurationSection("sounds"));
         fireworks = new FireworkService(this, loadFireworksOnClaim());
+        goalEvents = new GoalEventService(this, getConfig().getConfigurationSection("events"));
         countdown = new CountdownService(this, loadCountdownSeconds(), loadFreezeDuringCountdown());
 
         getServer().getPluginManager().registerEvents(playerReset, this);
         getServer().getPluginManager().registerEvents(keepInventory, this);
+        getServer().getPluginManager().registerEvents(matchQoL, this);
         getServer().getPluginManager().registerEvents(countdown, this);
         getServer().getPluginManager().registerEvents(tracking, this);
         getServer().getPluginManager().registerEvents(boardGui, this);
@@ -101,6 +107,7 @@ public final class TLockout extends JavaPlugin {
         getServer().getPluginManager().registerEvents(playerTrackerGui, this);
         getServer().getPluginManager().registerEvents(hud, this);
         getServer().getPluginManager().registerEvents(fireworks, this);
+        getServer().getPluginManager().registerEvents(goalEvents.challenges(), this);
         getServer().getPluginManager().registerEvents(new TeamCombatListener(this), this);
 
         PluginCommand command = getCommand("lockout");
@@ -114,6 +121,8 @@ public final class TLockout extends JavaPlugin {
 
         scheduleChecker();
         playerTracker.startTask();
+        goalEvents.challenges().startTicker();
+        matchQoL.applyAll();
         if (mode == LockoutMode.FFA) {
             getLogger().info("TLockout enabled - mode: FFA, first to " + challenge.winTarget() + " goals wins.");
         } else {
@@ -126,6 +135,13 @@ public final class TLockout extends JavaPlugin {
     @Override
     public void onDisable() {
         cancelPendingStart();
+        if (goalEvents != null) {
+            goalEvents.cancelAll();
+            goalEvents.challenges().stopTicker();
+        }
+        if (matchQoL != null) {
+            matchQoL.restoreSleepRules();
+        }
         if (checkTask != null) {
             checkTask.cancel();
             checkTask = null;
@@ -144,7 +160,7 @@ public final class TLockout extends JavaPlugin {
      * server owners can copy customisations across.
      */
     private void migrateConfig() {
-        final int currentVersion = 8;
+        final int currentVersion = 10;
         if (getConfig().getInt("config-version", 0) >= currentVersion) {
             return;
         }
@@ -221,6 +237,14 @@ public final class TLockout extends JavaPlugin {
 
     private boolean loadKeepInventory() {
         return getConfig().getBoolean("match.keep-inventory", true);
+    }
+
+    private boolean loadOnePlayerSleep() {
+        return getConfig().getBoolean("match.one-player-sleep", true);
+    }
+
+    private boolean loadUnlockAllRecipes() {
+        return getConfig().getBoolean("match.unlock-all-recipes", true);
     }
 
     private int loadCountdownSeconds() {
@@ -306,6 +330,9 @@ public final class TLockout extends JavaPlugin {
         if (keepInventory != null) {
             keepInventory.setEnabled(loadKeepInventory());
         }
+        if (matchQoL != null) {
+            matchQoL.configure(loadOnePlayerSleep(), loadUnlockAllRecipes());
+        }
         if (worldScanner != null) {
             worldScanner.configure(loadWorldScanEnabled(), loadWorldScanRadius());
         }
@@ -314,6 +341,9 @@ public final class TLockout extends JavaPlugin {
         }
         if (fireworks != null) {
             fireworks.setEnabled(loadFireworksOnClaim());
+        }
+        if (goalEvents != null) {
+            goalEvents.reload(getConfig().getConfigurationSection("events"));
         }
         if (countdown != null) {
             countdown.configure(loadCountdownSeconds(), loadFreezeDuringCountdown());
@@ -369,6 +399,9 @@ public final class TLockout extends JavaPlugin {
         if (playerReset != null) {
             playerReset.resetParticipants(sides);
         }
+        if (matchQoL != null) {
+            matchQoL.applyAll();
+        }
         if (playerTracker != null) {
             playerTracker.clearAll();
         }
@@ -388,6 +421,9 @@ public final class TLockout extends JavaPlugin {
 
     public void stopChallenge() {
         cancelPendingStart();
+        if (goalEvents != null) {
+            goalEvents.cancelAll();
+        }
         if (playerReset != null) {
             playerReset.clearPending();
         }
@@ -608,12 +644,20 @@ public final class TLockout extends JavaPlugin {
         return keepInventory;
     }
 
+    public MatchQoLService matchQoL() {
+        return matchQoL;
+    }
+
     public SoundService sounds() {
         return sounds;
     }
 
     public FireworkService fireworks() {
         return fireworks;
+    }
+
+    public GoalEventService goalEvents() {
+        return goalEvents;
     }
 
     public int checkIntervalTicks() {

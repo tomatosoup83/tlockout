@@ -139,7 +139,7 @@ When the human reports a failure:
   GRADLE_USER_HOME="$PWD/.tools/gradle-home" \
   .tools/gradle-9.9.2/bin/gradle jar --no-daemon
   ```
-  Output: `build/libs/TLockout-1.6.1.jar`. Delete `.tools/` to reclaim ~510 MB; it can be
+  Output: `build/libs/TLockout-1.10.0.jar`. Delete `.tools/` to reclaim ~510 MB; it can be
   re-downloaded (Temurin 25 + Gradle 9.9.2).
 - **Layout:** `dev.tlockout` — `TLockout` (plugin bootstrap), `LockoutMode` (`TEAMS` / `FFA`),
   `ChallengeManager` (round state + claims + tie-aware finish + force-win),
@@ -354,7 +354,44 @@ When the human reports a failure:
     or counts toward damage/death goals.
 - **Help header plugin version** (1.6.1): passed (T-079).
   - Typing `/lockout` or `/lo` prints `TLockout v<version> - usage` using
-    `plugin.getPluginMeta().getVersion()`. All tests in `docs/pending-tests.md` have passed.
+    `plugin.getPluginMeta().getVersion()`.
+- **Goal Completion Event System — Phase 1** (1.7.0): passed (T-080 … T-082).
+  - `dev.tlockout.event`: `GoalEvent`, `GoalEventCategory` (`PERK`, `GLOBAL`, `CHALLENGE`,
+    `HAZARD`), `GoalEventContext`, `GoalEventRegistry`, `EventBalanceCalculator`, and
+    `GoalEventService`, plus Phase 1 starter events `VitalitySurgeEvent` (`vitality_surge`) and
+    `GlobalWeaknessEvent` (`global_weakness`).
+  - `config-version: 9` adds `events:` (`enabled`, `base-chance: 0.30`, `gap-step: 0.10`,
+    `max-chance: 0.80`) and `sounds.wheel-tick` / `sounds.wheel-land`.
+  - Non-winning claims roll dynamic chance scaling with `|scoreDiff|` and rubber-band category
+    weights (favoring Perks when behind and Global/Hazards when ahead), run a ~3.1s decelerating
+    Title/Subtitle roulette with global chat start/reveal broadcasts, and execute the landed event.
+  - Admin commands: `/lo wheel [player] [event]` (force-spins anytime, even while idle) and
+    `/lo events [on|off|toggle]`.
+- **Goal Completion Event System — Phase 2A** (1.8.0): passed (T-083 … T-085).
+  - Expanded `GoalEventRegistry` from 2 to 12 events across `PERK` (`vitality_surge`,
+    `trailblazer`, `care_package`, `featherweight`), `GLOBAL` (`global_weakness`, `position_swap`,
+    `random_scatter`, `xray_glow`, `sugar_rush`), and `HAZARD` (`target_on_back`, `mob_ambush`,
+    `heavy_pockets`), activating ahead-only Hazard weights in `EventBalanceCalculator`.
+  - Added `SafeTeleportHelper` (border/dimension-safe random teleport & nearby mob spawn finder)
+    and tracked delayed event tasks in `GoalEventService` (so pending `Position Swap` countdowns
+    cancel cleanly on `/lo stop`, finish, reload, or disable).
+- **Goal Completion Event System — Phase 2B** (1.9.0): passed (T-086 … T-088).
+  - Added `EventChallengeManager` + `ChallengeReward` (3 High-Tier Care Package kits) and 3 opt-in
+    `CHALLENGE` events (`stealth_hunt`, `glass_cannon`, `most_wanted`), bringing `GoalEventRegistry`
+    to 15 total events across all 4 categories (`PERK`, `GLOBAL`, `CHALLENGE`, `HAZARD`).
+  - Offers show clickable `[ ✔ Accept ]` / `[ ✖ Decline ]` buttons backed by `/lo event
+    <accept|decline>` (`tlockout.play`) with a 15-second expiry timer; active challenges display
+    1-second ActionBar timers and clean up attributes/timers on win, failure, `/lo stop`, match
+    finish, quit, or reconnect.
+- **Care Package no-repeat guard** (1.9.1): passed (T-089).
+  - `ChallengeReward` and `CarePackageEvent` track the last rolled kit/bundle index and exclude it
+    on the next roll so the same kit cannot be rolled twice in a row.
+- **One-player sleep & unlock all crafting recipes** (1.10.0): passed (T-090, T-091).
+  - `MatchQoLService` (`config-version: 10`, `match.one-player-sleep: true`,
+    `match.unlock-all-recipes: true`): sets Overworld `GameRules.PLAYERS_SLEEPING_PERCENTAGE` to `0`
+    (saving and restoring the original value on disable / when toggled off) and unlocks all keyed
+    server recipes on enable, join (after `PlayerResetService`'s `LOW` join reset), round start,
+    and at the end of `PlayerResetService.resetPlayer`.
 - Teams are defined by a concrete block (`teams.<id>.concrete`); the side's text colour is that
   dye's colour, and the block is also its GUI icon.
 - On the board, a claimed tile is rendered as the claiming side's **glinted concrete block** with the

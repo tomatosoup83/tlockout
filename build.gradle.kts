@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "dev.tlockout"
-version = "1.6.1"
+version = "1.10.0"
 
 repositories {
     mavenCentral()

@@ -124,6 +124,10 @@ public final class PlayerResetService implements Listener {
                 }
             }
         }
+
+        if (plugin.matchQoL() != null) {
+            plugin.matchQoL().unlockRecipes(player);
+        }
     }
 
     /**

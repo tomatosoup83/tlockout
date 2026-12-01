@@ -1,5 +1,5 @@
 name: TLockout
-version: '1.6.1'
+version: '1.10.0'
 main: dev.tlockout.TLockout
 api-version: '26.3'
 description: Lockout challenge - goal board generation, tracking and lockout claims.
@@ -8,7 +8,7 @@ authors: [tlockout]
 commands:
   lockout:
     description: Lockout challenge control
-    usage: /lockout <start|stop|reroll|mode|goalstowin|forcewin|board|compass|status|join|leave|team|track|autoreset|keepinventory|reload>
+    usage: /lockout <start|stop|reroll|mode|goalstowin|forcewin|wheel|event|events|board|compass|status|join|leave|team|track|autoreset|keepinventory|reload>
     aliases: [lo]
 
 permissions:

@@ -236,6 +236,9 @@ public final class ChallengeManager {
             if (plugin.fireworks() != null) {
                 plugin.fireworks().launchGoalClaimed(player, side);
             }
+            if (plugin.goalEvents() != null) {
+                plugin.goalEvents().onGoalClaimed(player, side);
+            }
         }
         plugin.refreshViews();
         return true;
@@ -290,6 +293,9 @@ public final class ChallengeManager {
             }
             if (plugin.fireworks() != null) {
                 plugin.fireworks().launchGoalClaimed(null, beneficiary);
+            }
+            if (plugin.goalEvents() != null) {
+                plugin.goalEvents().onGoalClaimed(null, beneficiary);
             }
         }
         plugin.refreshViews();
@@ -387,6 +393,9 @@ public final class ChallengeManager {
     private void finish(List<Side> winningSides, String forcedByAdmin) {
         if (winningSides == null || winningSides.isEmpty()) {
             return;
+        }
+        if (plugin.goalEvents() != null) {
+            plugin.goalEvents().cancelAll();
         }
         this.state = State.FINISHED;
         this.winners = List.copyOf(winningSides);

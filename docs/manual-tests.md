@@ -2092,3 +2092,407 @@ by the full command usage list.
 **Watch for:** missing version string, wrong/stale version number, or console errors.
 **Report back:** pass/fail plus exact first line printed if it differs.
 **Status:** pass (owner, 1.6.1)
+
+---
+
+## Goal Completion Event System — Phase 1 (build 1.7.0)
+
+### T-080 — Config v9 upgrade, `/lo wheel` force-spin, Title roulette & both starter events
+
+**Change:** Added the Goal Completion Event System (`dev.tlockout.event`) with `config-version: 9`
+(`events:` section and `sounds.wheel-tick` / `sounds.wheel-land`), a ~3.1-second decelerating
+Title/Subtitle roulette wheel with global start & result announcements, two starter events
+(`vitality_surge` Perk and `global_weakness` Global), and the admin command
+`/lo wheel [player] [event]`.
+**Setup:** Build `1.7.0` (`TLockout-1.7.0.jar`); existing `config.yml` (v8) in `plugins/TLockout/`;
+an opped player (plus a second player if available to verify global announcements, non-op denial,
+and `global_weakness` affecting everyone).
+**Steps:**
+1. Start the server and verify `config.yml` upgrades to version `9` (backing up v8 to
+   `config.yml.old`) with the new `events:` block and `sounds.wheel-tick` / `sounds.wheel-land`.
+2. Run `/lo` and confirm the header shows `TLockout v1.7.0 - usage` and lists `/lo wheel` and
+   `/lo events`.
+3. While **no round is running (`IDLE`)**, run `/lo wheel <yourName> vitality_surge` (check tab
+   completion for player name and event IDs `vitality_surge`, `global_weakness`).
+4. Observe chat, your Title/Subtitle, sounds, and potion effects:
+   - Confirm global chat immediately announces `★ <You> is spinning the Event Wheel! (forced by <Admin>)`.
+   - Confirm your Title cycles rapidly then slows down over ~3s with rising tick sounds (without
+     opening any inventory or blocking movement).
+   - Confirm on landing: global chat announces `★ <You> rolled Vitality Surge [Perk] — Grants
+     Absorption II & Regeneration II for 20s`, everyone online sees the reveal Title and hears the
+     landing chime, and **only** the rolling player receives Absorption II + Regeneration II (20s).
+5. Run `/lo wheel <yourName> global_weakness` and confirm the wheel lands on `Global Weakness
+   [Global]` and applies Weakness I (20s) to all online players (or, during a running round, only
+   participating side members and not spectators).
+6. Run `/lo wheel` with no arguments (weighted random roll) and try running `/lo wheel` a second
+   time immediately while the first wheel is still spinning.
+7. Optional: if a non-opped player is online, have them try `/lo wheel` and confirm permission is
+   denied.
+**Expected:** Config upgrades cleanly to v9; `/lo wheel` works both when idle and during rounds
+with tab-completion; Title roulette animates smoothly with tick & reveal sounds; global chat
+announces both spin start and landed event; `vitality_surge` buffs only the roller while
+`global_weakness` affects all participants; double-spinning the same player while active is
+refused; non-ops are denied.
+**Watch for:** inventory popup stealing focus, rapid title flicker/fade-in glitches, missing
+global start/end chat broadcast, `global_weakness` hitting spectators during a running round,
+overlapping spins on the same player, or console stack traces.
+**Report back:** pass/fail for v9 upgrade, roulette visual/audio feel, both events, and
+double-spin/permission guards, plus any console errors.
+**Status:** pass (owner, 1.7.0)
+
+---
+
+### T-081 — Dynamic goal-claim event chance, score-gap scaling & round-end cancellation
+
+**Change:** Hooked `GoalEventService.onGoalClaimed` into non-winning goal claims in
+`ChallengeManager`. Trigger chance scales with score gap (`|diff| <= 1` -> `30%`, `2` -> `40%`,
+`3` -> `50%`, ..., capped at `80%`), and category weights rubber-band (`PERK` strongly favored when
+behind, `GLOBAL` strongly favored when ahead). Winning goal claims never trigger a wheel, and
+stopping or finishing a round cancels any in-flight wheel cleanly.
+**Setup:** Build `1.7.0`; Teams mode (Red vs Blue; `--allow-empty` works for solo lead testing,
+two players on opposite teams ideal to test both ahead and behind); set `events.base-chance: 1.0`
+temporarily if you want deterministic triggers on every claim (or keep `0.30` to test natural
+rolls).
+**Steps:**
+1. Start a round (`/lo reroll`, or `/lo start` with 2 players).
+2. Claim 1st, 2nd, 3rd, and 4th goals for Red while Blue stays at 0 (creating leads of `+1`, `+2`,
+   `+3`, `+4`). Whenever a wheel triggers, read the broadcast suffix in chat:
+   - Confirm `+1` uses `30% roll, +1 ahead`, `+2` uses `40% roll, +2 ahead`, `+3` uses `50% roll,
+     +3 ahead`, `+4` uses `60% roll, +4 ahead` (when using default `0.30 / 0.10 / 0.80`).
+   - Confirm that when Red is far ahead (`+3+`), rolls strongly favor `Global Weakness` over
+     `Vitality Surge`.
+3. If a second player is on Blue (now behind by `-3` or `-4`), have Blue claim goals and confirm
+   the broadcast shows `-3 behind` / `-4 behind` with the scaled chance (`50%` / `60%`) and
+   strongly favors `Vitality Surge`.
+4. Trigger a wheel (via claim or `/lo wheel`) and immediately run `/lo stop` (or `/lo forcewin`)
+   before the ~3s spin finishes. Confirm the wheel cancels cleanly with no landing announcement or
+   potion effects applied after stop/finish.
+5. Lower `/lo goalstowin` so the next claim wins the match, then claim the winning goal. Confirm
+   the match finishes cleanly and does **not** start an Event Wheel on the winning claim.
+**Expected:** Chance scales accurately (`30%` -> `40%` -> `50%` -> ...) with `|scoreDiff|`,
+rubber-banding shifts outcomes toward Perks when behind and Global when ahead, winning claims do
+not trigger wheels, and `/lo stop` or match finish cancels in-flight spins cleanly.
+**Watch for:** wrong percentage math on `+1` vs `+2`, wheel firing on the winning goal and
+overwriting the victory flow, cancelled wheel still applying effects 2 seconds later, or console
+errors.
+**Report back:** pass/fail for chance scaling, ahead/behind feel, mid-spin cancel, and winning-
+claim guard, plus any console errors.
+**Status:** pass (owner, 1.7.0)
+
+---
+
+### T-082 — Live `/lo events [on|off|toggle]` control & `/lo reload`
+
+**Change:** Added admin command `/lo events [on|off|toggle]` (`tlockout.admin`) and wired
+`GoalEventService.reload(...)` into `/lo reload`.
+**Setup:** Build `1.7.0`; an opped player.
+**Steps:**
+1. Run `/lo events` and verify it reports `ON (base 30%, +10%/pt beyond 1, max 80%)`.
+2. Run `/lo events off`, start a round (`/lo reroll`), and claim several goals (even with
+   `base-chance: 1.0`). Confirm **no** automatic Event Wheel triggers on claims.
+3. Confirm `/lo wheel` still works while automatic events are `OFF`.
+4. Run `/lo events toggle` and verify it switches back to `ON`.
+5. Edit `events.base-chance` in `config.yml` (e.g. to `0.50`), run `/lo reload`, then run
+   `/lo events` and confirm the updated `base 50%` value is reported immediately. Restore default
+   `0.30` and `/lo reload` afterward.
+**Expected:** `/lo events` toggles automatic goal-completion wheels live without restarting,
+`/lo wheel` remains usable for admin testing, and `/lo reload` re-reads `events:` and `sounds:`
+settings cleanly.
+**Watch for:** automatic events still firing when `OFF`, `/lo reload` failing to update chance
+settings, or console errors.
+**Report back:** pass/fail for `/lo events` toggle and `/lo reload`, plus any console errors.
+**Status:** pass (owner, 1.7.0)
+
+---
+
+## Goal Completion Event System — Phase 2A: Perks, Global Chaos & Leader Hazards (build 1.8.0)
+
+### T-083 — Phase 2A Perks (`trailblazer`, `care_package`, `featherweight`) and 12-event roulette
+
+**Change:** Registered 10 new events (12 total) in `GoalEventRegistry`, shuffled the roulette display
+reel so spins show a varied mix, and added 3 new Perks: `trailblazer` (Speed II + Haste II + Night
+Vision for 45s), `care_package` (Mobility / Nether Prep / Explorer utility bundle with full-inventory
+ground overflow), and `featherweight` (Jump Boost II + Slow Falling + Water Breathing for 45s).
+**Setup:** Build `1.8.0` (`TLockout-1.8.0.jar`); an opped player (no config migration needed;
+`config-version` remains `9`).
+**Steps:**
+1. Run `/lo` and confirm the header prints `TLockout v1.8.0 - usage`.
+2. Type `/lo wheel <yourName> <TAB>` and verify all 12 event IDs appear (`vitality_surge`,
+   `trailblazer`, `care_package`, `featherweight`, `global_weakness`, `position_swap`,
+   `random_scatter`, `xray_glow`, `sugar_rush`, `target_on_back`, `mob_ambush`, `heavy_pockets`).
+3. Run `/lo wheel <yourName> trailblazer` and verify the roulette flashes varied event names before
+   landing on `Trailblazer [Perk]` and granting Speed II, Haste II, and Night Vision (45s) only to
+   the roller.
+4. Run `/lo wheel <yourName> care_package` twice (once with free inventory slots, once with a
+   completely full inventory). Confirm a pack arrives with its chat summary + pickup sound, and
+   overflow items drop safely at your feet when full.
+5. Run `/lo wheel <yourName> featherweight` and verify Jump Boost II, Slow Falling, and Water
+   Breathing (45s) apply only to the roller.
+**Expected:** All 12 IDs tab-complete; each Perk applies only to the rolling player with accurate
+durations/amplifiers; `care_package` grants items cleanly without losing overflow on a full
+inventory.
+**Watch for:** missing potion effects, wrong amplifiers/durations, items vanishing when inventory is
+full, Fire Resistance potion spawning as a plain Water Bottle, or console stack traces.
+**Report back:** pass/fail for each of the 3 Perks and full-inventory overflow, plus any console
+errors.
+**Status:** pass (owner, 1.8.0)
+
+---
+
+### T-084 — Phase 2A Global Chaos (`position_swap`, `random_scatter`, `xray_glow`, `sugar_rush`)
+
+**Change:** Added `SafeTeleportHelper` plus 4 new Global events: `position_swap` (3s countdown,
+opposing-team swaps in Teams mode or cyclic rotation in FFA/idle, cancelled cleanly on stop/finish),
+`random_scatter` (safe random teleport ~150–250 blocks in Overworld, safely bounded in Nether below
+y=128 and End above void), `xray_glow` (60s Glowing on all participants), and `sugar_rush` (25s
+Speed III + Jump Boost III on all participants).
+**Setup:** Build `1.8.0`; 1 opped player for solo guard + scatter/glow/rush checks, and 2+ players
+(ideally on opposite teams, and optionally in FFA) for `position_swap`.
+**Steps:**
+1. **Solo guard check:** With only 1 player online, run `/lo wheel <yourName> position_swap` and
+   confirm it refuses cleanly (`Position Swap requires at least 2 online participants.`) without
+   starting a spin.
+2. **`position_swap` (2+ players):** Put Player A on Red and Player B on Blue (or idle with 2+
+   players) at distinct locations. Run `/lo wheel <A> position_swap`. Confirm the 3… 2… 1… warning
+   countdown broadcasts, then A and B swap exact locations (dismounting vehicles, taking no fall
+   damage, playing enderman teleport sound) with a `Swapped A ⇄ B!` broadcast.
+3. **Cancel check:** Trigger `position_swap` during a running round and run `/lo stop` during the
+   `3… 2… 1…` countdown. Confirm no swap occurs afterward.
+4. **`random_scatter`:** Run `/lo wheel <yourName> random_scatter` in the Overworld (and optionally
+   in The Nether). Confirm every participant teleports safely onto solid dry ground (~150–250 blocks
+   away in Overworld; below y=128 in Nether, never into lava/void/walls) with a chat distance note.
+5. **`xray_glow` & `sugar_rush`:** Run `/lo wheel <yourName> xray_glow` and `/lo wheel <yourName>
+   sugar_rush` and confirm Glowing (60s) and Speed III + Jump Boost III (25s) apply to all
+   participants (and not spectators during a running round).
+**Expected:** `position_swap` refuses solo, swaps cleanly after 3s with 2+ players, and cancels on
+`/lo stop`; `random_scatter` always lands on safe solid ground; `xray_glow` and `sugar_rush` apply
+to all participants cleanly.
+**Watch for:** teleporting into lava/void/blocks/Nether roof, fall damage on swap, pending swap
+firing after `/lo stop`, spectators affected during a round, or console stack traces.
+**Report back:** pass/fail for each of the 4 Global events and the solo/cancel guards, plus any
+console errors.
+**Status:** pass (owner, 1.8.0)
+
+---
+
+### T-085 — Phase 2A Leader Hazards (`target_on_back`, `mob_ambush`, `heavy_pockets`) & ahead weighting
+
+**Change:** Added 3 Leader Hazard events weighted only when a claiming side is ahead (`+1..+2`:
+15% category weight, `+3+`: 35% category weight; `0%` when tied or behind): `target_on_back`
+(Glowing + Slowness I for 30s + global dimension/XYZ bounty ping + opponent distance/direction ping),
+`mob_ambush` (spawns 4 hostile mobs targeting the leader, with non-dropping leather caps on
+Zombies/Skeletons so they survive daylight without gifting armor), and `heavy_pockets` (Mining
+Fatigue I + Hunger II for 20s).
+**Setup:** Build `1.8.0`; an opped player (plus an opponent on the other team to verify the
+distance/direction ping on `target_on_back`).
+**Steps:**
+1. Run `/lo wheel <yourName> target_on_back` and verify:
+   - The roller receives Glowing + Slowness I (30s).
+   - Global chat broadcasts `BOUNTY PING: <Name> spotted in <Dimension> at X: ..., Y: ..., Z: ...`.
+   - Any opposing player in the same dimension receives a private distance + cardinal direction ping
+     (e.g. `➤ <Name> is 84m NE from you!`).
+2. Run `/lo wheel <yourName> mob_ambush` in Survival during daytime in the Overworld (and optionally
+   in The Nether). Confirm 4 hostile mobs spawn nearby (not inside walls), target the roller,
+   Zombies/Skeletons wear leather helmets (don't instantly burn in sunlight), and killing them does
+   not drop their ambush helmets/bows.
+3. Run `/lo wheel <yourName> heavy_pockets` and verify Mining Fatigue I + Hunger II (20s) apply only
+   to the roller.
+4. **Ahead-only Hazard check:** During a running round (with `events.base-chance: 1.0` temporarily if
+   desired), build a `+3` lead on Red and claim several more goals — confirm Hazards can now appear
+   on natural rolls. When tied (`0`) or behind (`-1` or worse), confirm Hazards never roll.
+**Expected:** All 3 Hazards trigger cleanly with expected effects/pings/mobs; natural rolls only
+include Hazards when the claiming side is ahead.
+**Watch for:** ambush mobs suffocating in walls or dropping free leather armor, wrong cardinal
+direction on bounty ping, Hazards rolling while tied or behind, or console stack traces.
+**Report back:** pass/fail for each of the 3 Hazards and ahead-only weighting, plus any console
+errors.
+**Status:** pass (owner, 1.8.0)
+
+---
+
+## Goal Completion Event System — Phase 2B: Opt-in Challenges & High-Tier Care Package (build 1.9.0)
+
+### T-086 — Opt-in Challenge offers (`[Accept]` / `[Decline]`, 15s timeout) & `glass_cannon`
+
+**Change:** Added `EventChallengeManager`, `ChallengeReward` (3 High-Tier Care Package kits: Apex
+Explorer, Warlord, Alchemist), `/lo event <accept|decline>` (`tlockout.play`), and the
+`glass_cannon` Challenge (cap at 4 hearts via a `NamespacedKey` `Attribute.MAX_HEALTH` modifier for
+60s; survive for a High-Tier Care Package; clean restore on win, death, `/lo stop`, or reconnect).
+**Setup:** Build `1.9.0` (`TLockout-1.9.0.jar`); an opped player (plus optionally a non-op player to
+verify `tlockout.play` can click `[Accept]` / `[Decline]`).
+**Steps:**
+1. Run `/lo` and confirm the header prints `TLockout v1.9.0 - usage` and lists `/lo event
+   <accept|decline>`. Check `/lo wheel <yourName> <TAB>` lists all 15 events including
+   `stealth_hunt`, `glass_cannon`, and `most_wanted`.
+2. **Decline & expiry checks:**
+   - Run `/lo wheel <yourName> glass_cannon`. When the offer appears, click **`[ ✖ Decline ]`**
+     and confirm it cancels cleanly.
+   - Run `/lo wheel <yourName> glass_cannon` again and do nothing for 15 seconds; confirm chat
+     reports `Challenge offer (Glass Cannon) expired.` and clicking `[ ✔ Accept ]` afterward says
+     you have no pending offer.
+3. **Survive `glass_cannon`:** Run `/lo wheel <yourName> glass_cannon` and click **`[ ✔ Accept ]`**.
+   Confirm your max health drops to **4 hearts**, the ActionBar counts down from 60s, and after
+   surviving all 60s your full 10 hearts restore automatically and you receive a **High-Tier Care
+   Package** (with chat breakdown + completion chime; overflow drops at feet if inventory is full).
+4. **Death & `/lo stop` restore checks:** Accept `glass_cannon` again and die (e.g. `/kill @s` or
+   fall damage); confirm chat announces failure and you respawn with full 10 hearts (not stuck at 4).
+   Optional: accept during a running round and run `/lo stop` mid-countdown; confirm max health
+   restores immediately and no reward is granted.
+**Expected:** Clickable `[Accept]` / `[Decline]` buttons and `/lo event accept|decline` work for
+normal players; offers expire cleanly at 15s; `glass_cannon` caps health at 4 hearts, pays out a
+High-Tier Care Package on survival, and always restores full 10 hearts on win, death, stop, or
+reconnect.
+**Watch for:** player stuck permanently at 4 hearts after death/stop/reconnect, non-ops denied from
+clicking `[Accept]`, duplicate offers overlapping, missing High-Tier Care Package items, or console
+stack traces.
+**Report back:** pass/fail for offer UI (accept/decline/expiry), `glass_cannon` win, death restore,
+and `/lo stop` cancel, plus any console errors.
+**Status:** pass (owner, 1.9.0)
+
+---
+
+### T-087 — `stealth_hunt` Challenge (warp near opponent, hunted warning & 90s kill reward)
+
+**Change:** Added `stealth_hunt` (`GoalEventCategory.CHALLENGE`). Accepting warps the hunter to a
+safe spot 35–50 blocks from a random online opponent, displays a red `⚠ HUNTED!` Title + warning
+sound to the target, and runs a 90s hunt timer paying out a High-Tier Care Package on elimination.
+**Setup:** Build `1.9.0`; 2 players (Player A on Red, Player B on Blue — or idle with 2 players
+online for quick testing), positioned >100 blocks apart.
+**Steps:**
+1. **Solo guard check:** With only 1 player online (or no opposing team members during a running
+   round), run `/lo wheel <A> stealth_hunt` and confirm it refuses cleanly (`Stealth Hunt requires
+   at least one online opponent.`).
+2. **Hunt & kill win:** With Player A and Player B >100 blocks apart, run `/lo wheel <A>
+   stealth_hunt`. Have Player A click **`[ ✔ Accept ]`**.
+3. Verify:
+   - Player A safely teleports within ~35–50 blocks of Player B (not in lava/walls/void) and sees
+     their target name + live 90s ActionBar timer.
+   - Player B sees the red `⚠ HUNTED!` Title, hears the warning bell, and sees the chat alert.
+   - Global chat announces that Player A accepted Stealth Hunt.
+4. Have Player A kill Player B within 90s. Confirm global chat announces Stealth Hunt completed and
+   Player A receives a **High-Tier Care Package**.
+5. **Failure checks (optional):** Accept `stealth_hunt` again and either let Player B kill Player A
+   (hunter dies -> fails immediately) or let the 90s timer expire (time runs out -> fails cleanly
+   with no reward).
+**Expected:** Solo refuses cleanly; accepting warps safely near the opponent and warns them; killing
+the target within 90s awards a High-Tier Care Package; hunter death, timeout, disconnect, or `/lo
+stop` ends the hunt cleanly.
+**Watch for:** warping into lava/blocks/Nether roof, hunted player missing their warning, PvP kill
+not crediting the hunter (e.g. bow or knockback kill), or console stack traces.
+**Report back:** pass/fail for solo guard, teleport/warning, kill payout, and failure case, plus
+any console errors.
+**Status:** pass (owner, 1.9.0)
+
+---
+
+### T-088 — `most_wanted` Challenge (60s Glowing bounty, coordinate pings & killer steal)
+
+**Change:** Added `most_wanted` (`GoalEventCategory.CHALLENGE`). Accepting applies Glowing (60s)
+and broadcasts coordinates at start and 30s remaining; surviving 60s pays a High-Tier Care Package
+to the runner, while an opposing player killing the runner steals the High-Tier Care Package.
+**Setup:** Build `1.9.0`; 2 players (Player A on Red, Player B on Blue — or idle with 2 players
+online).
+**Steps:**
+1. **Solo guard check:** With no online opponent, confirm `/lo wheel <A> most_wanted` refuses
+   (`Most Wanted requires at least one online opponent.`).
+2. **Bounty steal check:** With A and B online, run `/lo wheel <A> most_wanted` and have A click
+   **`[ ✔ Accept ]`**. Confirm A glows, global chat broadcasts `MOST WANTED` plus A's dimension
+   and XYZ coordinates, and A sees the 60s ActionBar countdown.
+3. Have opposing Player B kill Player A before the 60s timer ends. Confirm global chat announces
+   `★ BOUNTY CLAIMED!` and **Player B** (not A) receives the **High-Tier Care Package**.
+4. **Survival win check:** Run `/lo wheel <A> most_wanted` again, have A accept, confirm a second
+   coordinate ping broadcasts at 30s remaining, and let A survive all 60s. Confirm **Player A**
+   receives the **High-Tier Care Package**.
+**Expected:** Solo guard refuses; accepting glows and pings coordinates at 60s and 30s; opponent
+kill steals the High-Tier Care Package for the killer; surviving 60s awards it to the runner;
+environmental death awards no one.
+**Watch for:** teammate stealing bounty in Teams mode, missing 30s coordinate ping, reward given to
+wrong player, or console stack traces.
+**Report back:** pass/fail for solo guard, bounty steal, and survival payout, plus any console
+errors.
+**Status:** pass (owner, 1.9.0)
+
+---
+
+## Care Package no-repeat kit guard (build 1.9.1)
+
+### T-089 — High-Tier Care Package (and Care Package) kits never roll twice in a row
+
+**Change:** Updated `ChallengeReward.grantHighTierCarePackage` (and `CarePackageEvent`) to remember
+the last kit rolled and exclude it from the next roll, preventing consecutive duplicate kits (such
+as Alchemist Kit back-to-back).
+**Setup:** Build `1.9.1` (`TLockout-1.9.1.jar`); an opped player (or 2 players for quick
+`most_wanted` / `stealth_hunt` kills).
+**Steps:**
+1. Trigger and complete 3–4 opt-in challenges in a row (fastest: 2 players with `/lo wheel <A>
+   most_wanted`, accept, and have B kill A repeatedly; or solo `glass_cannon`).
+2. Record the High-Tier Care Package kit name received each time (`Apex Explorer Kit`, `Warlord
+   Kit`, or `Alchemist Kit`).
+3. Optional: also run `/lo wheel <yourName> care_package` 3–4 times in a row and verify the regular
+   Care Package pack name (`Mobility Pack`, `Nether Prep Pack`, `Explorer Pack`) never repeats
+   back-to-back.
+**Expected:** No two consecutive High-Tier Care Package rewards (or regular Care Package drops) roll
+the same kit twice in a row.
+**Watch for:** identical kit appearing back-to-back, rigid non-random cycle if tested many times, or
+console errors.
+**Report back:** pass/fail plus the sequence of kit names rolled.
+**Status:** pass (owner, 1.9.1)
+
+---
+
+## One-Player Sleep & Unlock All Crafting Recipes (build 1.10.0)
+
+### T-090 — Config v10 upgrade & one-player sleep by default
+
+**Change:** Added `MatchQoLService` (`config-version: 10`, `match.one-player-sleep: true`,
+`match.unlock-all-recipes: true`). Sets Overworld `playersSleepingPercentage` gamerule to `0` on
+startup, reload, world load, and round start (saving the previous value and restoring it if
+disabled via config + `/lo reload` or on plugin disable).
+**Setup:** Build `1.10.0` (`TLockout-1.10.0.jar`); existing `config.yml` (v9) in `plugins/TLockout/`;
+2 players in the Overworld.
+**Steps:**
+1. Start the server and confirm `config.yml` upgrades to version `10` (v9 backed up to
+   `config.yml.old`) with `match.one-player-sleep: true` and `match.unlock-all-recipes: true`.
+2. Run `/gamerule players_sleeping_percentage` (or `/gamerule playersSleepingPercentage`) in the
+   Overworld and confirm it is `0`.
+3. Set time to night (`/time set night`) while both players are in the Overworld. Have only **1**
+   player sleep in a bed while the other stays awake.
+4. Confirm the night skips to morning cleanly after the normal vanilla sleep animation.
+5. Optional: set `match.one-player-sleep: false` in `config.yml`, run `/lo reload`, and confirm the
+   gamerule restores to its previous value (e.g. `100`). Restore `true` and `/lo reload` afterward.
+**Expected:** Config upgrades cleanly to v10; a single player sleeping in the Overworld skips the
+night even when other players are awake; setting `one-player-sleep: false` restores the original
+gamerule value.
+**Watch for:** night not skipping with 1 of 2 players in bed, gamerule failing to apply or restore,
+or console errors.
+**Report back:** pass/fail for v10 upgrade, 1-of-2 sleep skip, and restore check (if tested), plus
+any console errors.
+**Status:** pass (owner, 1.10.0)
+
+---
+
+### T-091 — Unlock all crafting recipes by default (on join & after auto-reset)
+
+**Change:** `MatchQoLService` caches all keyed server recipes and unlocks any missing recipes via
+`Player.discoverRecipes(...)` on plugin enable, player join (after `PlayerResetService`'s `LOW`
+priority join reset), round start, and at the end of `PlayerResetService.resetPlayer(...)`.
+**Setup:** Build `1.10.0`; 1 player on Red (ideally on a board containing an advancement goal like
+`Get 5 Unique Advancements` to verify recipe unlocks do not trigger advancement goals).
+**Steps:**
+1. Run `/recipe take @s *`, disconnect, and reconnect. Open your crafting table / inventory recipe
+   book (toggle "Showing All" if needed) and confirm crafting recipes are unlocked automatically on
+   join.
+2. Ensure `/lo autoreset` is `ON`. Start a round (`/lo reroll`).
+3. Immediately open your inventory / crafting table recipe book and confirm all crafting recipes
+   are still unlocked right after auto-reset wiped advancements.
+4. Check `/lo status` and the board/HUD to confirm unlocking all recipes did **not** falsely claim
+   or increment any Advancement goals.
+5. Optional: set `match.unlock-all-recipes: false`, `/lo reload`, run `/recipe take @s *`, rejoin,
+   and confirm recipes stay locked when disabled. Restore `true` and `/lo reload` afterward.
+**Expected:** Every player gets all crafting recipes unlocked on join and right after round-start
+auto-reset, without falsely triggering any advancement goals or spamming errors.
+**Watch for:** auto-reset wiping recipes and leaving the recipe book empty, advancement goals
+falsely claiming on start/join, or console errors.
+**Report back:** pass/fail for join unlock, post-auto-reset unlock, and no false advancement
+claims, plus any console errors.
+**Status:** pass (owner, 1.10.0)

@@ -1,6 +1,6 @@
 # TLockout
 # config-version is bumped when the format changes; the plugin upgrades older files itself.
-config-version: 8
+config-version: 10
 
 # How often goals are evaluated, in ticks. 20 ticks = 1 second.
 # Lower = faster claim detection, slightly more CPU. 10 is a good default.
@@ -49,6 +49,22 @@ match:
   freeze-during-countdown: true
   # When true, harmless coloured fireworks launch when a goal is claimed or a match is won.
   fireworks-on-claim: true
+  # When true, any 1 player sleeping in an Overworld bed skips the night (sets gamerule
+  # playersSleepingPercentage to 0 and restores the previous value when disabled).
+  one-player-sleep: true
+  # When true, unlocks all crafting recipes in the recipe book for players on join and round start.
+  unlock-all-recipes: true
+
+events:
+  # When true, claiming a non-winning goal has a dynamic chance to spin the Event Wheel.
+  # Can be toggled live with /lockout events [on|off|toggle].
+  enabled: true
+  # Trigger chance when scores are tied or within 1 goal (0.30 = 30%).
+  base-chance: 0.30
+  # Extra trigger chance added per point of lead/deficit beyond 1 (0.10 = +10% per point).
+  gap-step: 0.10
+  # Maximum trigger chance regardless of score gap (0.80 = 80%).
+  max-chance: 0.80
 
 world-scan:
   # When true, board generation checks whether required structures and biomes exist near the
@@ -99,3 +115,11 @@ sounds:
     sound: "minecraft:ui.toast.challenge_complete"
     volume: 0.9
     pitch: 1.0
+  wheel-tick:
+    sound: "minecraft:block.note_block.hat"
+    volume: 0.8
+    pitch: 1.0
+  wheel-land:
+    sound: "minecraft:entity.player.levelup"
+    volume: 0.9
+    pitch: 1.2
